@@ -5,8 +5,24 @@
 <title>PA#1</title>
 <style>
     body {
-        background-color: #EEEEEE;
+        background-color: #E9ECEF;
+        font-family: "Segoe UI", Arial, sans-serif;
+        color: #212529;
+        text-align: center;
+        margin: 0;
+        padding: 24px 0;
     }
+    h2 { margin: 0 0 8px; }
+    #message { color: #495057; margin: 0 0 16px; }
+    #canvas-holder { display: inline-block; }
+    #webglcanvas {
+        display: block;
+        border-radius: 10px;
+        box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+    }
+    #formula { margin-top: 16px; font-family: "Cambria Math", "Times New Roman", serif; font-size: 18px; line-height: 1.6; }
+    .u { color: #1faa45; font-weight: bold; }
+    .v { color: #e08400; font-weight: bold; }
 </style>
 
 <script src="./Utils/trackball-rotator.js"></script>
@@ -25,7 +41,14 @@
 
 
 <div id="canvas-holder">
-   <canvas width="600" height="600" id="webglcanvas" style="background-color:red"></canvas>
+   <canvas width="600" height="600" id="webglcanvas"></canvas>
+</div>
+
+<div id="formula">
+   x = a&middot;u&middot;sin u&middot;cos v,&nbsp; y = b&middot;u&middot;cos u&middot;cos v,&nbsp; z = &minus;c&middot;u&middot;sin v<br>
+   0 &le; u &le; 2&pi;,&nbsp; &minus;&pi; &le; v &le; &pi;;&nbsp; a = b = c = 1<br>
+   <span class="u">&#9632; U polylines</span> (u fixed, v varies) &nbsp;
+   <span class="v">&#9632; V polylines</span> (v fixed, u varies)
 </div>
 
 
