@@ -138,6 +138,7 @@ function init() {
     }
 
     spaceball = new TrackballRotator(canvas, draw, 0);
+    initControls();
 
     draw();
 }

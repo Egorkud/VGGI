@@ -14,7 +14,22 @@
     }
     h2 { margin: 0 0 8px; }
     #message { color: #495057; margin: 0 0 16px; }
+    #layout { display: flex; justify-content: center; align-items: flex-start; gap: 24px; flex-wrap: wrap; }
     #canvas-holder { display: inline-block; }
+    #controls {
+        width: 260px; text-align: left; background: #fff; border-radius: 10px;
+        padding: 14px 18px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15);
+    }
+    #controls h3 { margin: 0 0 10px; font-size: 16px; }
+    #controls label { display: block; margin-top: 10px; font-size: 14px; }
+    #controls label span { float: right; font-variant-numeric: tabular-nums; color: #495057; }
+    #controls input[type=range] { width: 100%; margin: 2px 0 0; }
+    #controls .presets { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 6px; }
+    #controls button {
+        padding: 5px 10px; border: 1px solid #adb5bd; border-radius: 6px;
+        background: #f8f9fa; cursor: pointer; font-size: 13px;
+    }
+    #controls button:hover { background: #e9ecef; }
     #webglcanvas {
         display: block;
         border-radius: 10px;
@@ -30,6 +45,7 @@
 <script src="./shader.gpu"></script>
 <script src="./model.js"></script>
 <script src="./main.js"></script>
+<script src="./controls.js"></script>
 
 </head>
 <body onload="init()">
@@ -40,13 +56,31 @@
 (On a touch screen, you can use your finger.)</p>
 
 
+<div id="layout">
 <div id="canvas-holder">
    <canvas width="600" height="600" id="webglcanvas"></canvas>
 </div>
 
+<div id="controls">
+   <h3>Parameters</h3>
+   <label>a <span id="val-a"></span><input type="range" id="a" min="0.1" max="2" step="0.05"></label>
+   <label>b <span id="val-b"></span><input type="range" id="b" min="0.1" max="2" step="0.05"></label>
+   <label>c <span id="val-c"></span><input type="range" id="c" min="0.1" max="2" step="0.05"></label>
+   <label>U polylines <span id="val-uLines"></span><input type="range" id="uLines" min="4" max="40" step="1"></label>
+   <label>V polylines <span id="val-vLines"></span><input type="range" id="vLines" min="4" max="60" step="1"></label>
+   <label>Points per polyline <span id="val-pointsPerLine"></span><input type="range" id="pointsPerLine" min="10" max="200" step="1"></label>
+   <div class="presets">
+      <button type="button" data-preset="1,1,1">Fig. 1 (1; 1; 1)</button>
+      <button type="button" data-preset="1,1,0.5">Fig. 2 (1; 1; 0.5)</button>
+      <button type="button" data-preset="0.5,1,0.25">Fig. 3 (0.5; 1; 0.25)</button>
+      <button type="button" id="reset">Reset</button>
+   </div>
+</div>
+</div>
+
 <div id="formula">
    x = a&middot;u&middot;sin u&middot;cos v,&nbsp; y = b&middot;u&middot;cos u&middot;cos v,&nbsp; z = &minus;c&middot;u&middot;sin v<br>
-   0 &le; u &le; 2&pi;,&nbsp; &minus;&pi; &le; v &le; &pi;;&nbsp; a = b = c = 1<br>
+   0 &le; u &le; 2&pi;,&nbsp; &minus;&pi; &le; v &le; &pi;;&nbsp; a = <b id="cap-a">1</b>, b = <b id="cap-b">1</b>, c = <b id="cap-c">1</b><br>
    <span class="u">&#9632; U polylines</span> (u fixed, v varies) &nbsp;
    <span class="v">&#9632; V polylines</span> (v fixed, u varies)
 </div>
