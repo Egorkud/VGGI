@@ -3,35 +3,34 @@
 // ---- Snail surface parameters -------------------------------------------
 // x = a*u*sin(u)*cos(v),  y = b*u*cos(u)*cos(v),  z = -c*u*sin(v)
 // u in [0, 2*PI], v in [-PI, PI]
-const SNAIL_A = 1;
-const SNAIL_B = 1;
-const SNAIL_C = 1;
+// Adjustable parameters (changed live by the sliders in controls.js).
+const SNAIL_DEFAULTS = {
+    a: 1, b: 1, c: 1,        // surface constants
+    uLines: 16,              // number of U polylines (u fixed, v varies)
+    vLines: 24,              // number of V polylines (v fixed, u varies)
+    pointsPerLine: 60,       // number of points on every polyline
+};
+const snail = Object.assign({}, SNAIL_DEFAULTS);
 
 const U_MIN = 0, U_MAX = 2 * Math.PI;
 const V_MIN = -Math.PI, V_MAX = Math.PI;
-
-// Wireframe density
-const U_LINES = 16;          // number of U polylines (u fixed, v varies)
-const V_LINES = 24;          // number of V polylines (v fixed, u varies)
-const POINTS_PER_LINE = 60;  // number of points on every polyline
 
 // Line colors (RGBA): U polylines and V polylines are drawn differently
 // so the two sets are easy to tell apart.
 const U_COLOR = [0.2, 0.9, 0.3, 1];   // green
 const V_COLOR = [1.0, 0.6, 0.1, 1];   // orange
 
-// The surface has max radius ~2*PI, so it is scaled to fit the view volume
-// (camera sees about +-2 units around the origin).
-const MAX_SURFACE_RADIUS = 2 * Math.PI;
+// Max radius of the surface is 2*PI*max(a,b,c), so it is scaled to fit the
+// view volume (camera sees about +-2 units around the origin).
 const TARGET_RADIUS = 1.8;
-const SURFACE_SCALE = TARGET_RADIUS / MAX_SURFACE_RADIUS;
 
 /** Returns scaled point [x, y, z] of the Snail surface for parameters (u, v). */
 function snailPoint(u, v) {
+    const scale = TARGET_RADIUS / (U_MAX * Math.max(snail.a, snail.b, snail.c));
     return [
-        SURFACE_SCALE * SNAIL_A * u * Math.sin(u) * Math.cos(v),
-        SURFACE_SCALE * SNAIL_B * u * Math.cos(u) * Math.cos(v),
-        -SURFACE_SCALE * SNAIL_C * u * Math.sin(v),
+        scale * snail.a * u * Math.sin(u) * Math.cos(v),
+        scale * snail.b * u * Math.cos(u) * Math.cos(v),
+        -scale * snail.c * u * Math.sin(v),
     ];
 }
 
@@ -41,7 +40,7 @@ function snailPoint(u, v) {
  * Data structure:
  *   uPolylines[i] - i-th polyline for a FIXED u, v runs from V_MIN to V_MAX
  *   vPolylines[j] - j-th polyline for a FIXED v, u runs from U_MIN to U_MAX
- * Every polyline is a separate array of POINTS_PER_LINE points [x, y, z].
+ * Every polyline is a separate array of snail.pointsPerLine points [x, y, z].
  *
  * For the GPU all polylines are flattened into ONE Float32Array
  * (x,y,z,x,y,z,...) -> one vertex buffer. `ranges` remembers where each
@@ -61,21 +60,21 @@ function Model(name) {
         this.uPolylines = [];
         this.vPolylines = [];
 
-        for (let i = 0; i < U_LINES; i++) {
-            const u = U_MIN + (U_MAX - U_MIN) * i / (U_LINES - 1);
+        for (let i = 0; i < snail.uLines; i++) {
+            const u = U_MIN + (U_MAX - U_MIN) * i / (snail.uLines - 1);
             const line = [];
-            for (let k = 0; k < POINTS_PER_LINE; k++) {
-                const v = V_MIN + (V_MAX - V_MIN) * k / (POINTS_PER_LINE - 1);
+            for (let k = 0; k < snail.pointsPerLine; k++) {
+                const v = V_MIN + (V_MAX - V_MIN) * k / (snail.pointsPerLine - 1);
                 line.push(snailPoint(u, v));
             }
             this.uPolylines.push(line);
         }
 
-        for (let j = 0; j < V_LINES; j++) {
-            const v = V_MIN + (V_MAX - V_MIN) * j / (V_LINES - 1);
+        for (let j = 0; j < snail.vLines; j++) {
+            const v = V_MIN + (V_MAX - V_MIN) * j / (snail.vLines - 1);
             const line = [];
-            for (let k = 0; k < POINTS_PER_LINE; k++) {
-                const u = U_MIN + (U_MAX - U_MIN) * k / (POINTS_PER_LINE - 1);
+            for (let k = 0; k < snail.pointsPerLine; k++) {
+                const u = U_MIN + (U_MAX - U_MIN) * k / (snail.pointsPerLine - 1);
                 line.push(snailPoint(u, v));
             }
             this.vPolylines.push(line);
