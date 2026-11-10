@@ -11,9 +11,14 @@ const U_MIN = 0, U_MAX = 2 * Math.PI;
 const V_MIN = -Math.PI, V_MAX = Math.PI;
 
 // Wireframe density
-const U_LINES = 24;          // number of U polylines (u fixed, v varies)
-const V_LINES = 36;          // number of V polylines (v fixed, u varies)
+const U_LINES = 16;          // number of U polylines (u fixed, v varies)
+const V_LINES = 24;          // number of V polylines (v fixed, u varies)
 const POINTS_PER_LINE = 60;  // number of points on every polyline
+
+// Line colors (RGBA): U polylines and V polylines are drawn differently
+// so the two sets are easy to tell apart.
+const U_COLOR = [0.2, 0.9, 0.3, 1];   // green
+const V_COLOR = [1.0, 0.6, 0.1, 1];   // orange
 
 // The surface has max radius ~2*PI, so it is scaled to fit the view volume
 // (camera sees about +-2 units around the origin).
@@ -40,8 +45,9 @@ function snailPoint(u, v) {
  *
  * For the GPU all polylines are flattened into ONE Float32Array
  * (x,y,z,x,y,z,...) -> one vertex buffer. `ranges` remembers where each
- * polyline lives in it: { offset, count } in vertices, so every polyline
- * is drawn by its own gl.drawArrays(gl.LINE_STRIP, offset, count).
+ * polyline lives in it: { offset, count, color } (offset/count in vertices),
+ * so every polyline is drawn by its own
+ * gl.drawArrays(gl.LINE_STRIP, offset, count).
  */
 function Model(name) {
     this.name = name;
@@ -82,9 +88,15 @@ function Model(name) {
 
         const data = [];
         this.ranges = [];
-        for (const line of this.uPolylines.concat(this.vPolylines)) {
-            this.ranges.push({ offset: data.length / 3, count: line.length });
-            for (const p of line) data.push(p[0], p[1], p[2]);
+        const sets = [
+            { lines: this.uPolylines, color: U_COLOR },
+            { lines: this.vPolylines, color: V_COLOR },
+        ];
+        for (const set of sets) {
+            for (const line of set.lines) {
+                this.ranges.push({ offset: data.length / 3, count: line.length, color: set.color });
+                for (const p of line) data.push(p[0], p[1], p[2]);
+            }
         }
 
         gl.bindBuffer(gl.ARRAY_BUFFER, this.iVertexBuffer);
@@ -97,6 +109,7 @@ function Model(name) {
         gl.enableVertexAttribArray(shProgram.iAttribVertex);
 
         for (const r of this.ranges) {
+            gl.uniform4fv(shProgram.iColor, r.color);
             gl.drawArrays(gl.LINE_STRIP, r.offset, r.count);
         }
     };
