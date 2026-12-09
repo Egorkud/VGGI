@@ -2,31 +2,93 @@
 <html><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
 
 
-<title>PA#1</title>
+<title>PA#2</title>
 <style>
     body {
-        background-color: #EEEEEE;
+        background-color: #E9ECEF;
+        font-family: "Segoe UI", Arial, sans-serif;
+        color: #212529;
+        text-align: center;
+        margin: 0;
+        padding: 24px 0;
     }
+    h2 { margin: 0 0 8px; }
+    #message { color: #495057; margin: 0 0 16px; }
+    #layout { display: flex; justify-content: center; align-items: flex-start; gap: 24px; flex-wrap: wrap; }
+    #canvas-holder { display: inline-block; }
+    #controls {
+        width: 260px; text-align: left; background: #fff; border-radius: 10px;
+        padding: 14px 18px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15);
+    }
+    #controls h3 { margin: 0 0 10px; font-size: 16px; }
+    #controls .presets + h3 { margin-top: 18px; }
+    #controls .info { margin-top: 4px; font-size: 12px; color: #6c757d; }
+    #controls label.check input { width: auto; margin-right: 6px; }
+    #controls label { display: block; margin-top: 10px; font-size: 14px; }
+    #controls label span { float: right; font-variant-numeric: tabular-nums; color: #495057; }
+    #controls input[type=range] { width: 100%; margin: 2px 0 0; }
+    #controls .presets { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 6px; }
+    #controls button {
+        padding: 5px 10px; border: 1px solid #adb5bd; border-radius: 6px;
+        background: #f8f9fa; cursor: pointer; font-size: 13px;
+    }
+    #controls button:hover { background: #e9ecef; }
+    #webglcanvas {
+        display: block;
+        border-radius: 10px;
+        box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+    }
+    #formula { margin-top: 16px; font-family: "Cambria Math", "Times New Roman", serif; font-size: 18px; line-height: 1.6; }
 </style>
 
 <script src="./Utils/trackball-rotator.js"></script>
 <script src="./Utils/m4.js"></script>
 <script src="./shader.gpu"></script>
-<script src="./Model.js"></script>
-<script src="./TextureHandler.js"></script>
+<script src="./model.js"></script>
 <script src="./main.js"></script>
+<script src="./controls.js"></script>
 
 </head>
 <body onload="init()">
 
-<h2>A Cube with "Trackball" Mouse Rotation</h2>
+<h2>Snail surface: Phong shading</h2>
 
-<p id="message">Drag your mouse on the cube to rotate it.<br>
+<p id="message">Drag your mouse on the surface to rotate it.<br>
 (On a touch screen, you can use your finger.)</p>
 
 
+<div id="layout">
 <div id="canvas-holder">
-   <canvas width="600" height="600" id="webglcanvas" style="background-color:red"></canvas>
+   <canvas width="600" height="600" id="webglcanvas"></canvas>
+</div>
+
+<div id="controls">
+   <h3>Parameters</h3>
+   <label>a <span id="val-a"></span><input type="range" id="a" min="0.1" max="2" step="0.05"></label>
+   <label>b <span id="val-b"></span><input type="range" id="b" min="0.1" max="2" step="0.05"></label>
+   <label>c <span id="val-c"></span><input type="range" id="c" min="0.1" max="2" step="0.05"></label>
+   <label>U detail (nU) <span id="val-nU"></span><input type="range" id="nU" min="3" max="100" step="1"></label>
+   <label>V detail (nV) <span id="val-nV"></span><input type="range" id="nV" min="3" max="100" step="1"></label>
+   <div class="info" id="mesh-info"></div>
+   <div class="presets">
+      <button type="button" data-preset="1,1,1">Fig. 1 (1; 1; 1)</button>
+      <button type="button" data-preset="1,1,0.5">Fig. 2 (1; 1; 0.5)</button>
+      <button type="button" data-preset="0.5,1,0.25">Fig. 3 (0.5; 1; 0.25)</button>
+      <button type="button" id="reset">Reset</button>
+   </div>
+   <h3>Light</h3>
+   <label>Orbit radius R <span id="val-R"></span><input type="range" id="R" min="0.5" max="2.6" step="0.05"></label>
+   <label>Height h <span id="val-h"></span><input type="range" id="h" min="-2" max="2" step="0.05"></label>
+   <label>Speed, rad/s <span id="val-speed"></span><input type="range" id="speed" min="0" max="3" step="0.05"></label>
+   <label class="check"><input type="checkbox" id="animate"> Animate light</label>
+</div>
+</div>
+
+<div id="formula">
+   x = a&middot;u&middot;sin u&middot;cos v,&nbsp; y = b&middot;u&middot;cos u&middot;cos v,&nbsp; z = &minus;c&middot;u&middot;sin v<br>
+   0 &le; u &le; 2&pi;,&nbsp; &minus;&pi; &le; v &le; &pi;;&nbsp; a = <b id="cap-a">1</b>, b = <b id="cap-b">1</b>, c = <b id="cap-c">1</b><br>
+   Triangles from (nU+1)&times;(nV+1) vertex grid, area-weighted vertex normals, Phong shading,<br>
+   point light moving on a circle (R&middot;cos t, R&middot;sin t, h)
 </div>
 
 

@@ -2,8 +2,26 @@
 
 let gl;                         // The webgl context.
 let surface;                    // A surface model
-let shProgram;                  // A shader program
+let lightMarker;                // Light point + orbit
+let shProgram;                  // Phong shader program (surface)
+let markerProgram;              // Flat-color program (light marker)
 let spaceball;                  // A SimpleRotator object that lets the user rotate the view by mouse.
+let extUintIndex = null;        // OES_element_index_uint (32-bit indices), if available
+
+// Point light moving on a circle (world coordinates):
+//   lightPos = (R*cos(t), R*sin(t), h),  t = angle changing with time
+const light = {
+    R: 2.2,          // orbit radius
+    h: 0.8,          // orbit height (z)
+    speed: 0.8,      // angular speed, rad/s
+    animate: true,
+    angle: 0,
+};
+
+function deg2rad(angle) {
+    return angle * Math.PI / 180;
+}
+
 
 // Constructor
 function ShaderProgram(name, program) {
@@ -11,40 +29,35 @@ function ShaderProgram(name, program) {
     this.name = name;
     this.prog = program;
 
-    // Location of the vertex attribute variable in the shader program.
-    this.iAttribVertex = -1;
-    // Location of the texture coordinate attribute variable in the shader program.
-    this.iAttribTexCoords = -1;
-    // Location of the uniform specifying a color for the primitive.
-    this.iColor = -1;
-    // Location of the uniform matrix representing the combined transformation.
-    this.iModelViewProjectionMatrix = -1;
-    // Location of the uniform matrix representing the modelview transformation
-    this.iModelViewMatrix = -1;
-    // Location of the TMU0
-    this.iTMU0 = -1;
-    // Location of the TMU1
-    this.iTMU1 = -1;
-    // Location of the TMU2
-    this.iTMU2 = -1;
-
     this.Use = function() {
         gl.useProgram(this.prog);
     }
 }
 
 
-/* Draws a colored cube, along with a set of coordinate axes.
- * (Note that the use of the above drawPrimitive function is not an efficient
- * way to draw with WebGL.  Here, the geometry is so simple that it doesn't matter.)
- */
-function draw() { 
-    gl.clearColor(0,0,0,1);
+/** Current light position in world (model) coordinates. */
+function lightPositionWorld() {
+    return [light.R * Math.cos(light.angle), light.R * Math.sin(light.angle), light.h];
+}
+
+/** Normal matrix = upper-left 3x3 of transpose(inverse(ModelView)). */
+function normalMatrixFrom(modelView) {
+    const m = m4.transpose(m4.inverse(modelView));
+    return [m[0], m[1], m[2],
+            m[4], m[5], m[6],
+            m[8], m[9], m[10]];
+}
+
+
+/* Draws the shaded surface and the light marker. */
+function draw() {
+    gl.clearColor(0.3,0.3,0.3,1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    
-    /* Set the values of the projection transformation */
-    let projection = m4.perspective(Math.PI/8, 1, 8, 12); 
-    
+
+    /* Perspective projection. Camera is 10 units away; the field of view
+       shows about +-2.7 units, enough for the surface and the light orbit. */
+    let projection = m4.perspective(Math.PI/6, 1, 5, 15);
+
     /* Get the view matrix from the SimpleRotator object.*/
     let modelView = spaceball.getViewMatrix();
 
@@ -52,51 +65,69 @@ function draw() {
     let translateToPointZero = m4.translation(0,0,-10);
 
     let matAccum0 = m4.multiply(rotateToPointZero, modelView );
-    let matAccum1 = m4.multiply(translateToPointZero, matAccum0 );
-        
-    /* Multiply the projection matrix times the modelview matrix to give the
-       combined transformation matrix, and send that to the shader program. */
-    let modelViewProjection = m4.multiply(projection, matAccum1 );
+    let matAccum1 = m4.multiply(translateToPointZero, matAccum0 );   // final ModelView
 
-    gl.uniformMatrix4fv(shProgram.iModelViewMatrix, false, matAccum1 );
-    gl.uniformMatrix4fv(shProgram.iModelViewProjectionMatrix, false, modelViewProjection );
-    
-    /* Draw the six faces of a cube, with different colors. */
-    gl.uniform4fv(shProgram.iColor, [1,1,0,1] );
+    // ---- Surface: Phong shading ----
+    shProgram.Use();
+    gl.uniformMatrix4fv(shProgram.iModelViewMatrix, false, matAccum1);
+    gl.uniformMatrix4fv(shProgram.iProjectionMatrix, false, projection);
+    gl.uniformMatrix3fv(shProgram.iNormalMatrix, false, normalMatrixFrom(matAccum1));
 
-    gl.uniform1i(shProgram.iTMU0, 0);
-    gl.uniform1i(shProgram.iTMU1, 1);
+    // Light position: world -> eye space (multiply by ModelView), then uniform.
+    const lightWorld = lightPositionWorld();
+    const lightEye = m4.transformPoint(matAccum1, lightWorld);
+    gl.uniform3fv(shProgram.iLightPosEye, lightEye);
 
     surface.Draw();
+
+    // ---- Light marker (flat color) ----
+    markerProgram.Use();
+    gl.uniformMatrix4fv(markerProgram.iModelViewProjectionMatrix, false,
+                        m4.multiply(projection, matAccum1));
+    lightMarker.Draw(lightWorld);
 }
 
+
+/* Animation loop: the light angle changes with time. */
+let lastTime = null;
+function tick(time) {
+    if (lastTime !== null && light.animate) {
+        light.angle += light.speed * (time - lastTime) / 1000;
+    }
+    lastTime = time;
+    draw();
+    requestAnimationFrame(tick);
+}
 
 
 /* Initialize the WebGL context. Called from init() */
 function initGL() {
+    // 32-bit indices for very dense meshes (optional, see Model.BufferData).
+    extUintIndex = gl.getExtension('OES_element_index_uint');
+
+    // Phong program for the surface
     let prog = createProgram( gl, vertexShaderSource, fragmentShaderSource );
+    shProgram = new ShaderProgram('Phong', prog);
+    shProgram.iAttribVertex     = gl.getAttribLocation(prog, "vertex");
+    shProgram.iAttribNormal     = gl.getAttribLocation(prog, "normal");
+    shProgram.iModelViewMatrix  = gl.getUniformLocation(prog, "ModelViewMatrix");
+    shProgram.iProjectionMatrix = gl.getUniformLocation(prog, "ProjectionMatrix");
+    shProgram.iNormalMatrix     = gl.getUniformLocation(prog, "NormalMatrix");
+    shProgram.iLightPosEye      = gl.getUniformLocation(prog, "lightPosEye");
 
-    shProgram = new ShaderProgram('Basic', prog);
-    shProgram.Use();
-
-    shProgram.iAttribVertex              = gl.getAttribLocation(prog, "vertex");
-    shProgram.iAttribTexCoords           = gl.getAttribLocation(prog, "tex");
-    shProgram.iModelViewProjectionMatrix = gl.getUniformLocation(prog, "ModelViewProjectionMatrix");
-    shProgram.iModelViewMatrix           = gl.getUniformLocation(prog, "ModelViewMatrix");
-    shProgram.iColor                     = gl.getUniformLocation(prog, "color");
-    shProgram.iTMU0                      = gl.getUniformLocation(prog, "iTMU0");
-    shProgram.iTMU1                      = gl.getUniformLocation(prog, "iTMU1");
-    shProgram.iTMU2                      = gl.getUniformLocation(prog, "iTMU2");
-
-    let data = {};
-    
-    CreateSurfaceData(data)
+    // Flat-color program for the light marker
+    let mprog = createProgram( gl, markerVertexShaderSource, markerFragmentShaderSource );
+    markerProgram = new ShaderProgram('Marker', mprog);
+    markerProgram.iAttribVertex              = gl.getAttribLocation(mprog, "vertex");
+    markerProgram.iModelViewProjectionMatrix = gl.getUniformLocation(mprog, "ModelViewProjectionMatrix");
+    markerProgram.iColor                     = gl.getUniformLocation(mprog, "color");
+    markerProgram.iPointSize                 = gl.getUniformLocation(mprog, "pointSize");
 
     surface = new Model('Surface');
-    surface.BufferData(data.verticesF32, data.indicesU16, data.texcoordsF32);
+    surface.BufferData();
 
-    surface.idTextureDiffuse  = LoadTexture("https://webglfundamentals.org/webgl/resources/f-texture.png");
-    surface.idTextureSpecular = LoadTexture("https://webglfundamentals.org/webgl/resources/keyboard.jpg");
+    lightMarker = new LightMarker();
+    lightMarker.SetOrbit(light.R, light.h);
 
     gl.enable(gl.DEPTH_TEST);
 }
@@ -161,6 +192,7 @@ function init() {
     }
 
     spaceball = new TrackballRotator(canvas, draw, 0);
+    initControls();
 
-    draw();
+    requestAnimationFrame(tick);   // start the light animation
 }
