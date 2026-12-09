@@ -2,7 +2,7 @@
 <html><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
 
 
-<title>PA#1</title>
+<title>PA#2</title>
 <style>
     body {
         background-color: #E9ECEF;
@@ -21,6 +21,9 @@
         padding: 14px 18px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15);
     }
     #controls h3 { margin: 0 0 10px; font-size: 16px; }
+    #controls .presets + h3 { margin-top: 18px; }
+    #controls .info { margin-top: 4px; font-size: 12px; color: #6c757d; }
+    #controls label.check input { width: auto; margin-right: 6px; }
     #controls label { display: block; margin-top: 10px; font-size: 14px; }
     #controls label span { float: right; font-variant-numeric: tabular-nums; color: #495057; }
     #controls input[type=range] { width: 100%; margin: 2px 0 0; }
@@ -36,8 +39,6 @@
         box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
     }
     #formula { margin-top: 16px; font-family: "Cambria Math", "Times New Roman", serif; font-size: 18px; line-height: 1.6; }
-    .u { color: #1faa45; font-weight: bold; }
-    .v { color: #e08400; font-weight: bold; }
 </style>
 
 <script src="./Utils/trackball-rotator.js"></script>
@@ -50,7 +51,7 @@
 </head>
 <body onload="init()">
 
-<h2>Snail surface wireframe</h2>
+<h2>Snail surface: Phong shading</h2>
 
 <p id="message">Drag your mouse on the surface to rotate it.<br>
 (On a touch screen, you can use your finger.)</p>
@@ -66,23 +67,28 @@
    <label>a <span id="val-a"></span><input type="range" id="a" min="0.1" max="2" step="0.05"></label>
    <label>b <span id="val-b"></span><input type="range" id="b" min="0.1" max="2" step="0.05"></label>
    <label>c <span id="val-c"></span><input type="range" id="c" min="0.1" max="2" step="0.05"></label>
-   <label>U polylines <span id="val-uLines"></span><input type="range" id="uLines" min="4" max="40" step="1"></label>
-   <label>V polylines <span id="val-vLines"></span><input type="range" id="vLines" min="4" max="60" step="1"></label>
-   <label>Points per polyline <span id="val-pointsPerLine"></span><input type="range" id="pointsPerLine" min="10" max="200" step="1"></label>
+   <label>U detail (nU) <span id="val-nU"></span><input type="range" id="nU" min="3" max="100" step="1"></label>
+   <label>V detail (nV) <span id="val-nV"></span><input type="range" id="nV" min="3" max="100" step="1"></label>
+   <div class="info" id="mesh-info"></div>
    <div class="presets">
       <button type="button" data-preset="1,1,1">Fig. 1 (1; 1; 1)</button>
       <button type="button" data-preset="1,1,0.5">Fig. 2 (1; 1; 0.5)</button>
       <button type="button" data-preset="0.5,1,0.25">Fig. 3 (0.5; 1; 0.25)</button>
       <button type="button" id="reset">Reset</button>
    </div>
+   <h3>Light</h3>
+   <label>Orbit radius R <span id="val-R"></span><input type="range" id="R" min="0.5" max="2.6" step="0.05"></label>
+   <label>Height h <span id="val-h"></span><input type="range" id="h" min="-2" max="2" step="0.05"></label>
+   <label>Speed, rad/s <span id="val-speed"></span><input type="range" id="speed" min="0" max="3" step="0.05"></label>
+   <label class="check"><input type="checkbox" id="animate"> Animate light</label>
 </div>
 </div>
 
 <div id="formula">
    x = a&middot;u&middot;sin u&middot;cos v,&nbsp; y = b&middot;u&middot;cos u&middot;cos v,&nbsp; z = &minus;c&middot;u&middot;sin v<br>
    0 &le; u &le; 2&pi;,&nbsp; &minus;&pi; &le; v &le; &pi;;&nbsp; a = <b id="cap-a">1</b>, b = <b id="cap-b">1</b>, c = <b id="cap-c">1</b><br>
-   <span class="u">&#9632; U polylines</span> (u fixed, v varies) &nbsp;
-   <span class="v">&#9632; V polylines</span> (v fixed, u varies)
+   Triangles from (nU+1)&times;(nV+1) vertex grid, area-weighted vertex normals, Phong shading,<br>
+   point light moving on a circle (R&middot;cos t, R&middot;sin t, h)
 </div>
 
 
