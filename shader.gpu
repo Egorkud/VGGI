@@ -1,16 +1,32 @@
 
 
-// Vertex shader
+// =========================================================================
+// Phong shading program: lighting is computed per FRAGMENT.
+// =========================================================================
+
+// Vertex shader: only transforms. Passes to the fragment shader (varyings)
+// the normal and the vertex position, both in EYE (camera) space.
 const vertexShaderSource = `
 attribute vec3 vertex;
-uniform mat4 ModelViewProjectionMatrix;
+attribute vec3 normal;
+
+uniform mat4 ModelViewMatrix;
+uniform mat4 ProjectionMatrix;
+uniform mat3 NormalMatrix;      // mat3 of transpose(inverse(ModelView))
+
+varying vec3 vNormal;           // normal in eye space (interpolated, not unit!)
+varying vec3 vPosEye;           // vertex position in eye space
 
 void main() {
-    gl_Position = ModelViewProjectionMatrix * vec4(vertex,1.0);
+    vec4 posEye = ModelViewMatrix * vec4(vertex, 1.0);
+    vPosEye = posEye.xyz;
+    vNormal = NormalMatrix * normal;
+    gl_Position = ProjectionMatrix * posEye;
 }`;
 
 
-// Fragment shader
+// Fragment shader: Phong reflection model
+//   I = Ambient + Diffuse * max(dot(N,L),0) + Specular * pow(max(dot(R,V),0), shininess)
 const fragmentShaderSource = `
 #ifdef GL_FRAGMENT_PRECISION_HIGH
    precision highp float;
@@ -18,7 +34,61 @@ const fragmentShaderSource = `
    precision mediump float;
 #endif
 
-uniform vec4 color;
+varying vec3 vNormal;
+varying vec3 vPosEye;
+
+uniform vec3 lightPosEye;       // point light position in eye space
+
+// Hardcoded material / light intensities
+const vec3  surfaceColor = vec3(0.95, 0.65, 0.25);
+const vec3  ambientK     = vec3(0.15);
+const vec3  diffuseK     = vec3(0.85);
+const vec3  specularK    = vec3(0.6);
+const float shininess    = 40.0;
+
 void main() {
+    // Interpolation shortens normals -> normalize again per fragment.
+    vec3 N = normalize(vNormal);
+
+    // Two-sided lighting: the snail has no clear inside/outside, so for the
+    // back side of a triangle turn the normal towards the viewer.
+    if (!gl_FrontFacing) N = -N;
+
+    vec3 L = normalize(lightPosEye - vPosEye);   // direction to the light
+    vec3 V = vec3(0.0, 0.0, 1.0);                // global viewer model
+    vec3 R = reflect(-L, N);                     // reflected light direction
+
+    float diff = max(dot(N, L), 0.0);
+    float spec = pow(max(dot(R, V), 0.0), shininess);
+
+    vec3 color = ambientK * surfaceColor
+               + diffuseK * diff * surfaceColor
+               + specularK * spec;
+    gl_FragColor = vec4(color, 1.0);
+}`;
+
+
+// =========================================================================
+// Marker program: flat color, used for the light point and its orbit.
+// =========================================================================
+
+const markerVertexShaderSource = `
+attribute vec3 vertex;
+uniform mat4 ModelViewProjectionMatrix;
+uniform mediump float pointSize;   // same precision as in the fragment shader
+
+void main() {
+    gl_Position = ModelViewProjectionMatrix * vec4(vertex, 1.0);
+    gl_PointSize = pointSize;
+}`;
+
+const markerFragmentShaderSource = `
+precision mediump float;
+uniform vec4 color;
+uniform float pointSize;
+
+void main() {
+    // Round point: discard the corners of the square point sprite.
+    if (pointSize > 1.0 && length(gl_PointCoord - vec2(0.5)) > 0.5) discard;
     gl_FragColor = color;
 }`;
