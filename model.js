@@ -5,23 +5,17 @@
 // u in [0, 2*PI], v in [-PI, PI]
 // Adjustable parameters (changed live by the sliders in controls.js).
 const SNAIL_DEFAULTS = {
-    a: 1, b: 1, c: 1,        // surface constants
-    uLines: 16,              // number of U polylines (u fixed, v varies)
-    vLines: 24,              // number of V polylines (v fixed, u varies)
-    pointsPerLine: 60,       // number of points on every polyline
+    a: 1, b: 1, c: 1,   // surface constants
+    nU: 60,             // number of grid cells along U  -> nU + 1 vertices
+    nV: 40,             // number of grid cells along V  -> nV + 1 vertices
 };
 const snail = Object.assign({}, SNAIL_DEFAULTS);
 
 const U_MIN = 0, U_MAX = 2 * Math.PI;
 const V_MIN = -Math.PI, V_MAX = Math.PI;
 
-// Line colors (RGBA): U polylines and V polylines are drawn differently
-// so the two sets are easy to tell apart.
-const U_COLOR = [0.2, 0.9, 0.3, 1];   // green
-const V_COLOR = [1.0, 0.6, 0.1, 1];   // orange
-
 // Max radius of the surface is 2*PI*max(a,b,c), so it is scaled to fit the
-// view volume (camera sees about +-2 units around the origin).
+// view volume (camera sees about +-2.6 units around the origin).
 const TARGET_RADIUS = 1.8;
 
 /** Returns scaled point [x, y, z] of the Snail surface for parameters (u, v). */
@@ -34,72 +28,166 @@ function snailPoint(u, v) {
     ];
 }
 
+
+// =========================================================================
+// 1. Mesh generation: (nU+1) x (nV+1) grid of vertices, 2 triangles per cell
+// =========================================================================
+
 /**
- * Wireframe model.
+ * Vertex (i, j) corresponds to u_i = U_MIN + i*du, v_j = V_MIN + j*dv and
+ * lives at index  i*(nV+1) + j  in the vertex array.
  *
- * Data structure:
- *   uPolylines[i] - i-th polyline for a FIXED u, v runs from V_MIN to V_MAX
- *   vPolylines[j] - j-th polyline for a FIXED v, u runs from U_MIN to U_MAX
- * Every polyline is a separate array of snail.pointsPerLine points [x, y, z].
+ * Every grid cell is split into two triangles with the same winding:
  *
- * For the GPU all polylines are flattened into ONE Float32Array
- * (x,y,z,x,y,z,...) -> one vertex buffer. `ranges` remembers where each
- * polyline lives in it: { offset, count, color } (offset/count in vertices),
- * so every polyline is drawn by its own
- * gl.drawArrays(gl.LINE_STRIP, offset, count).
+ *   (i, j+1) o-----o (i+1, j+1)
+ *            | \ 2 |
+ *            | 1 \ |
+ *     (i, j) o-----o (i+1, j)
+ *
+ *   triangle 1: (i,j) (i+1,j)   (i+1,j+1)
+ *   triangle 2: (i,j) (i+1,j+1) (i,j+1)
+ *
+ * Returns { positions: Float32Array (x,y,z,...), indices: number[] }.
  */
+function createSurfaceMesh(nU, nV) {
+    const cols = nV + 1;
+    const positions = new Float32Array((nU + 1) * cols * 3);
+
+    for (let i = 0; i <= nU; i++) {
+        const u = U_MIN + (U_MAX - U_MIN) * i / nU;
+        for (let j = 0; j <= nV; j++) {
+            const v = V_MIN + (V_MAX - V_MIN) * j / nV;
+            positions.set(snailPoint(u, v), (i * cols + j) * 3);
+        }
+    }
+
+    const indices = [];
+    for (let i = 0; i < nU; i++) {
+        for (let j = 0; j < nV; j++) {
+            const v00 = i * cols + j;         // (i,   j)
+            const v10 = (i + 1) * cols + j;   // (i+1, j)
+            const v11 = v10 + 1;              // (i+1, j+1)
+            const v01 = v00 + 1;              // (i,   j+1)
+            indices.push(v00, v10, v11);
+            indices.push(v00, v11, v01);
+        }
+    }
+
+    return { positions, indices };
+}
+
+
+// =========================================================================
+// 2. Vertex normals: Facet Area Weighted Average
+// =========================================================================
+
+/**
+ * For every triangle (p0, p1, p2):
+ *   n = cross(p1 - p0, p2 - p0)       -- NOT normalized!
+ * |n| = 2 * triangle area, so adding n to the normals of all three
+ * vertices automatically weights every facet by its area.
+ * At the end the sum of each vertex is normalized.
+ *
+ * Degenerate triangles (e.g. at u = 0 the whole row collapses into the
+ * origin) have n = 0 and simply add nothing.
+ */
+function computeVertexNormals(positions, indices, nU, nV) {
+    const normals = new Float32Array(positions.length);   // zero-filled
+
+    for (let t = 0; t < indices.length; t += 3) {
+        const i0 = indices[t] * 3, i1 = indices[t + 1] * 3, i2 = indices[t + 2] * 3;
+
+        // Edges e1 = p1 - p0, e2 = p2 - p0
+        const e1x = positions[i1] - positions[i0];
+        const e1y = positions[i1 + 1] - positions[i0 + 1];
+        const e1z = positions[i1 + 2] - positions[i0 + 2];
+        const e2x = positions[i2] - positions[i0];
+        const e2y = positions[i2 + 1] - positions[i0 + 1];
+        const e2z = positions[i2 + 2] - positions[i0 + 2];
+
+        // n = e1 x e2  (length = 2 * area -> area weighting for free)
+        const nx = e1y * e2z - e1z * e2y;
+        const ny = e1z * e2x - e1x * e2z;
+        const nz = e1x * e2y - e1y * e2x;
+
+        for (const k of [i0, i1, i2]) {
+            normals[k] += nx;
+            normals[k + 1] += ny;
+            normals[k + 2] += nz;
+        }
+    }
+
+    // Seam: v = -PI (j = 0) and v = PI (j = nV) are the same points of the
+    // surface, but two different vertices. Each copy only "sees" triangles on
+    // its own side, so we add both sums together and give the result to both
+    // copies -> identical normals, no visible line along the seam.
+    const cols = nV + 1;
+    for (let i = 0; i <= nU; i++) {
+        const a = (i * cols) * 3;            // (i, 0)
+        const b = (i * cols + nV) * 3;       // (i, nV)
+        for (let c = 0; c < 3; c++) {
+            const sum = normals[a + c] + normals[b + c];
+            normals[a + c] = sum;
+            normals[b + c] = sum;
+        }
+    }
+
+    // Normalize every vertex normal; guard against zero length.
+    for (let k = 0; k < normals.length; k += 3) {
+        const len = Math.hypot(normals[k], normals[k + 1], normals[k + 2]);
+        if (len > 1e-12) {
+            normals[k] /= len;
+            normals[k + 1] /= len;
+            normals[k + 2] /= len;
+        } else {
+            normals[k] = 0; normals[k + 1] = 0; normals[k + 2] = 1;   // fallback
+        }
+    }
+
+    return normals;
+}
+
+
+// =========================================================================
+// 3. GPU model: VBOs for positions and normals + index buffer
+// =========================================================================
+
 function Model(name) {
     this.name = name;
-    this.iVertexBuffer = gl.createBuffer();
-    this.uPolylines = [];
-    this.vPolylines = [];
-    this.ranges = [];
+    this.iVertexBuffer = gl.createBuffer();   // ARRAY_BUFFER: positions
+    this.iNormalBuffer = gl.createBuffer();   // ARRAY_BUFFER: normals
+    this.iIndexBuffer = gl.createBuffer();    // ELEMENT_ARRAY_BUFFER: indices
+    this.count = 0;                           // number of indices to draw
+    this.indexType = gl.UNSIGNED_SHORT;
 
-    // Fill both polyline sets from the parametric equations.
-    this.CreateSurfaceData = function () {
-        this.uPolylines = [];
-        this.vPolylines = [];
-
-        for (let i = 0; i < snail.uLines; i++) {
-            const u = U_MIN + (U_MAX - U_MIN) * i / (snail.uLines - 1);
-            const line = [];
-            for (let k = 0; k < snail.pointsPerLine; k++) {
-                const v = V_MIN + (V_MAX - V_MIN) * k / (snail.pointsPerLine - 1);
-                line.push(snailPoint(u, v));
-            }
-            this.uPolylines.push(line);
-        }
-
-        for (let j = 0; j < snail.vLines; j++) {
-            const v = V_MIN + (V_MAX - V_MIN) * j / (snail.vLines - 1);
-            const line = [];
-            for (let k = 0; k < snail.pointsPerLine; k++) {
-                const u = U_MIN + (U_MAX - U_MIN) * k / (snail.pointsPerLine - 1);
-                line.push(snailPoint(u, v));
-            }
-            this.vPolylines.push(line);
-        }
-    };
-
-    // Flatten all polylines into one Float32Array and upload it to the GPU.
+    // Regenerate vertices, normals, indices and re-upload all buffers.
     this.BufferData = function () {
-        this.CreateSurfaceData();
-
-        const data = [];
-        this.ranges = [];
-        const sets = [
-            { lines: this.uPolylines, color: U_COLOR },
-            { lines: this.vPolylines, color: V_COLOR },
-        ];
-        for (const set of sets) {
-            for (const line of set.lines) {
-                this.ranges.push({ offset: data.length / 3, count: line.length, color: set.color });
-                for (const p of line) data.push(p[0], p[1], p[2]);
-            }
-        }
+        const mesh = createSurfaceMesh(snail.nU, snail.nV);
+        const normals = computeVertexNormals(mesh.positions, mesh.indices, snail.nU, snail.nV);
 
         gl.bindBuffer(gl.ARRAY_BUFFER, this.iVertexBuffer);
-        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+        gl.bufferData(gl.ARRAY_BUFFER, mesh.positions, gl.STATIC_DRAW);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.iNormalBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, normals, gl.STATIC_DRAW);
+
+        // 16-bit indices are enough for <= 65536 vertices (sliders give at most
+        // 101*101). Bigger meshes need 32-bit indices: OES_element_index_uint.
+        const vertexCount = mesh.positions.length / 3;
+        let indexArray;
+        if (vertexCount <= 65536) {
+            indexArray = new Uint16Array(mesh.indices);
+            this.indexType = gl.UNSIGNED_SHORT;
+        } else if (extUintIndex) {
+            indexArray = new Uint32Array(mesh.indices);
+            this.indexType = gl.UNSIGNED_INT;
+        } else {
+            throw new Error('Too many vertices and OES_element_index_uint is not supported');
+        }
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.iIndexBuffer);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indexArray, gl.STATIC_DRAW);
+
+        this.count = indexArray.length;
     };
 
     this.Draw = function () {
@@ -107,9 +195,55 @@ function Model(name) {
         gl.vertexAttribPointer(shProgram.iAttribVertex, 3, gl.FLOAT, false, 0, 0);
         gl.enableVertexAttribArray(shProgram.iAttribVertex);
 
-        for (const r of this.ranges) {
-            gl.uniform4fv(shProgram.iColor, r.color);
-            gl.drawArrays(gl.LINE_STRIP, r.offset, r.count);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.iNormalBuffer);
+        gl.vertexAttribPointer(shProgram.iAttribNormal, 3, gl.FLOAT, false, 0, 0);
+        gl.enableVertexAttribArray(shProgram.iAttribNormal);
+
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.iIndexBuffer);
+        gl.drawElements(gl.TRIANGLES, this.count, this.indexType, 0);
+
+        // The marker program has no normals: switch this array off again.
+        gl.disableVertexAttribArray(shProgram.iAttribNormal);
+    };
+}
+
+
+// =========================================================================
+// 4. Light marker: a point at the light position + its circular orbit
+// =========================================================================
+
+const ORBIT_SEGMENTS = 96;
+
+function LightMarker() {
+    this.iPointBuffer = gl.createBuffer();
+    this.iOrbitBuffer = gl.createBuffer();
+
+    // Orbit = circle of radius R at height h (world coords), drawn as LINE_LOOP.
+    this.SetOrbit = function (R, h) {
+        const data = new Float32Array(ORBIT_SEGMENTS * 3);
+        for (let k = 0; k < ORBIT_SEGMENTS; k++) {
+            const t = 2 * Math.PI * k / ORBIT_SEGMENTS;
+            data.set([R * Math.cos(t), R * Math.sin(t), h], k * 3);
         }
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.iOrbitBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    };
+
+    this.Draw = function (lightPosWorld) {
+        const a = markerProgram.iAttribVertex;
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.iOrbitBuffer);
+        gl.vertexAttribPointer(a, 3, gl.FLOAT, false, 0, 0);
+        gl.enableVertexAttribArray(a);
+        gl.uniform4fv(markerProgram.iColor, [0.75, 0.65, 0.3, 1.0]);
+        gl.uniform1f(markerProgram.iPointSize, 1.0);
+        gl.drawArrays(gl.LINE_LOOP, 0, ORBIT_SEGMENTS);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.iPointBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lightPosWorld), gl.DYNAMIC_DRAW);
+        gl.vertexAttribPointer(a, 3, gl.FLOAT, false, 0, 0);
+        gl.uniform4fv(markerProgram.iColor, [1.0, 1.0, 0.6, 1.0]);
+        gl.uniform1f(markerProgram.iPointSize, 14.0);
+        gl.drawArrays(gl.POINTS, 0, 1);
     };
 }
