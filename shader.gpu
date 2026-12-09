@@ -1,32 +1,45 @@
 
 
 // =========================================================================
-// Phong shading program: lighting is computed per FRAGMENT.
+// Phong shading program with texturing and normal mapping.
+// Lighting is computed per FRAGMENT.
 // =========================================================================
 
 // Vertex shader: only transforms. Passes to the fragment shader (varyings)
-// the normal and the vertex position, both in EYE (camera) space.
+// the normal, the tangent and the position in EYE (camera) space, plus the
+// texture coordinates.
 const vertexShaderSource = `
 attribute vec3 vertex;
 attribute vec3 normal;
+attribute vec2 texCoord;        // (u/2PI, (v+PI)/2PI)
+attribute vec3 tangent;         // normalized dP/du
 
 uniform mat4 ModelViewMatrix;
 uniform mat4 ProjectionMatrix;
 uniform mat3 NormalMatrix;      // mat3 of transpose(inverse(ModelView))
 
 varying vec3 vNormal;           // normal in eye space (interpolated, not unit!)
+varying vec3 vTangent;          // tangent in eye space (interpolated, not unit!)
 varying vec3 vPosEye;           // vertex position in eye space
+varying vec2 vTexCoord;
 
 void main() {
     vec4 posEye = ModelViewMatrix * vec4(vertex, 1.0);
     vPosEye = posEye.xyz;
     vNormal = NormalMatrix * normal;
+    // Our ModelView is rotation + translation only, so NormalMatrix equals
+    // its rotation part and transforms the tangent correctly too.
+    vTangent = NormalMatrix * tangent;
+    vTexCoord = texCoord;
     gl_Position = ProjectionMatrix * posEye;
 }`;
 
 
-// Fragment shader: Phong reflection model
-//   I = Ambient + Diffuse * max(dot(N,L),0) + Specular * pow(max(dot(R,V),0), shininess)
+// Fragment shader: Phong reflection model with three textures
+//   I = Ambient
+//     + Diffuse  * max(dot(N,L),0)                    * diffuseMap
+//     + Specular * pow(max(dot(R,V),0), shininess)    * specularMap
+// where N comes from the normal map (tangent space -> eye space via TBN).
 const fragmentShaderSource = `
 #ifdef GL_FRAGMENT_PRECISION_HIGH
    precision highp float;
@@ -35,9 +48,15 @@ const fragmentShaderSource = `
 #endif
 
 varying vec3 vNormal;
+varying vec3 vTangent;
 varying vec3 vPosEye;
+varying vec2 vTexCoord;
 
 uniform vec3 lightPosEye;       // point light position in eye space
+
+uniform sampler2D diffuseMap;   // texture unit 0
+uniform sampler2D specularMap;  // texture unit 1
+uniform sampler2D normalMap;    // texture unit 2
 
 // Hardcoded material / light intensities
 const vec3  surfaceColor = vec3(0.95, 0.65, 0.25);
@@ -46,24 +65,47 @@ const vec3  diffuseK     = vec3(0.85);
 const vec3  specularK    = vec3(0.6);
 const float shininess    = 40.0;
 
+// If the relief looks inverted (bumps look like dents), set this to -1.0:
+// it flips the bitangent B, i.e. the green channel of the normal map.
+const float BITANGENT_SIGN = 1.0;
+
 void main() {
-    // Interpolation shortens normals -> normalize again per fragment.
+    // Interpolation shortens vectors -> normalize again per fragment.
+    vec3 T = normalize(vTangent);
     vec3 N = normalize(vNormal);
 
+    // Gram-Schmidt with TANGENT priority: T stays as it is, N is made
+    // perpendicular to T. B completes the right-handed frame (T, B, N).
+    vec3 Northo = N - dot(N, T) * T;
+    vec3 Nmapped = N;                         // fallback: no normal mapping
+    if (dot(Northo, Northo) > 1e-8) {         // T not parallel to N
+        N = normalize(Northo);
+        vec3 B = BITANGENT_SIGN * cross(N, T);
+        mat3 TBN = mat3(T, B, N);             // columns: tangent-space -> eye space
+
+        // Normal map stores [-1,1] in [0,1] color -> unpack.
+        vec3 nTex = texture2D(normalMap, vTexCoord).rgb * 2.0 - 1.0;
+        Nmapped = normalize(TBN * nTex);
+    }
+
     // Two-sided lighting: the snail has no clear inside/outside, so for the
-    // back side of a triangle turn the normal towards the viewer.
-    if (!gl_FrontFacing) N = -N;
+    // back side of a triangle turn the normal towards the viewer. The whole
+    // mapped normal is flipped: a bump seen from behind is a dent.
+    if (!gl_FrontFacing) Nmapped = -Nmapped;
 
     vec3 L = normalize(lightPosEye - vPosEye);   // direction to the light
     vec3 V = vec3(0.0, 0.0, 1.0);                // global viewer model
-    vec3 R = reflect(-L, N);                     // reflected light direction
+    vec3 R = reflect(-L, Nmapped);               // reflected light direction
 
-    float diff = max(dot(N, L), 0.0);
+    float diff = max(dot(Nmapped, L), 0.0);
     float spec = pow(max(dot(R, V), 0.0), shininess);
 
-    vec3 color = ambientK * surfaceColor
-               + diffuseK * diff * surfaceColor
-               + specularK * spec;
+    vec3  texDiffuse  = texture2D(diffuseMap, vTexCoord).rgb;
+    float texSpecular = texture2D(specularMap, vTexCoord).r;
+
+    vec3 color = ambientK * surfaceColor                       // unchanged
+               + diffuseK * diff * surfaceColor * texDiffuse   // x diffuse map
+               + specularK * spec * texSpecular;               // x specular map
     gl_FragColor = vec4(color, 1.0);
 }`;
 
