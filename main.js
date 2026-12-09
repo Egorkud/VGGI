@@ -5,6 +5,10 @@ let surface;                    // A surface model
 let shProgram;                  // A shader program
 let spaceball;                  // A SimpleRotator object that lets the user rotate the view by mouse.
 
+function deg2rad(angle) {
+    return angle * Math.PI / 180;
+}
+
 
 // Constructor
 function ShaderProgram(name, program) {
@@ -30,7 +34,7 @@ function ShaderProgram(name, program) {
  * way to draw with WebGL.  Here, the geometry is so simple that it doesn't matter.)
  */
 function draw() { 
-    gl.clearColor(0,0,0,1);
+    gl.clearColor(0.3,0.3,0.3,1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     
     /* Set the values of the projection transformation */
@@ -57,8 +61,6 @@ function draw() {
     surface.Draw();
 }
 
-
-
 /* Initialize the WebGL context. Called from init() */
 function initGL() {
     let prog = createProgram( gl, vertexShaderSource, fragmentShaderSource );
@@ -70,12 +72,8 @@ function initGL() {
     shProgram.iModelViewProjectionMatrix = gl.getUniformLocation(prog, "ModelViewProjectionMatrix");
     shProgram.iColor                     = gl.getUniformLocation(prog, "color");
 
-    let data = {};
-    
-    CreateSurfaceData(data)
-
     surface = new Model('Surface');
-    surface.BufferData(data.verticesF32, data.indicesU16);
+    surface.BufferData();
 
     gl.enable(gl.DEPTH_TEST);
 }
@@ -140,6 +138,7 @@ function init() {
     }
 
     spaceball = new TrackballRotator(canvas, draw, 0);
+    initControls();
 
     draw();
 }
