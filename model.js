@@ -30,6 +30,31 @@ function snailPoint(u, v) {
 
 
 // =========================================================================
+// 0. Tangent vector: analytic partial derivative dP/du (normalized)
+// =========================================================================
+
+/**
+ *   dx/du = a*cos(v)*(sin(u) + u*cos(u))
+ *   dy/du = b*cos(v)*(cos(u) - u*sin(u))
+ *   dz/du = -c*sin(v)
+ * The common scale factor of snailPoint() is dropped: it does not change
+ * the direction, and the vector is normalized anyway.
+ *
+ * The tangent points in the direction where texU grows, so it is the T axis
+ * of the TBN frame used for normal mapping. If the length is ~0 (degenerate
+ * point), a fallback unit vector is returned instead of NaN.
+ */
+function snailTangent(u, v) {
+    const tx = snail.a * Math.cos(v) * (Math.sin(u) + u * Math.cos(u));
+    const ty = snail.b * Math.cos(v) * (Math.cos(u) - u * Math.sin(u));
+    const tz = -snail.c * Math.sin(v);
+    const len = Math.hypot(tx, ty, tz);
+    if (len < 1e-8) return [1, 0, 0];   // fallback: no NaN in the shader
+    return [tx / len, ty / len, tz / len];
+}
+
+
+// =========================================================================
 // 1. Mesh generation: (nU+1) x (nV+1) grid of vertices, 2 triangles per cell
 // =========================================================================
 
@@ -47,17 +72,27 @@ function snailPoint(u, v) {
  *   triangle 1: (i,j) (i+1,j)   (i+1,j+1)
  *   triangle 2: (i,j) (i+1,j+1) (i,j+1)
  *
- * Returns { positions: Float32Array (x,y,z,...), indices: number[] }.
+ * Texture coordinates map the (u, v) domain onto [0,1] x [0,1]:
+ *   texU = u / (2*PI),   texV = (v + PI) / (2*PI)
+ * The seam vertices v = -PI and v = PI are separate vertices, so they get
+ * texV = 0 and texV = 1 -> the texture wraps around exactly once.
+ *
+ * Returns { positions, texCoords, tangents: Float32Array, indices: number[] }.
  */
 function createSurfaceMesh(nU, nV) {
     const cols = nV + 1;
     const positions = new Float32Array((nU + 1) * cols * 3);
+    const texCoords = new Float32Array((nU + 1) * cols * 2);
+    const tangents  = new Float32Array((nU + 1) * cols * 3);
 
     for (let i = 0; i <= nU; i++) {
         const u = U_MIN + (U_MAX - U_MIN) * i / nU;
         for (let j = 0; j <= nV; j++) {
             const v = V_MIN + (V_MAX - V_MIN) * j / nV;
-            positions.set(snailPoint(u, v), (i * cols + j) * 3);
+            const k = i * cols + j;
+            positions.set(snailPoint(u, v), k * 3);
+            texCoords.set([u / (2 * Math.PI), (v + Math.PI) / (2 * Math.PI)], k * 2);
+            tangents.set(snailTangent(u, v), k * 3);
         }
     }
 
@@ -73,7 +108,7 @@ function createSurfaceMesh(nU, nV) {
         }
     }
 
-    return { positions, indices };
+    return { positions, texCoords, tangents, indices };
 }
 
 
@@ -149,13 +184,15 @@ function computeVertexNormals(positions, indices, nU, nV) {
 
 
 // =========================================================================
-// 3. GPU model: VBOs for positions and normals + index buffer
+// 3. GPU model: VBOs for positions, normals, texcoords, tangents + indices
 // =========================================================================
 
 function Model(name) {
     this.name = name;
     this.iVertexBuffer = gl.createBuffer();   // ARRAY_BUFFER: positions
     this.iNormalBuffer = gl.createBuffer();   // ARRAY_BUFFER: normals
+    this.iTexCoordBuffer = gl.createBuffer(); // ARRAY_BUFFER: texture coords (u,v)
+    this.iTangentBuffer = gl.createBuffer();  // ARRAY_BUFFER: tangents dP/du
     this.iIndexBuffer = gl.createBuffer();    // ELEMENT_ARRAY_BUFFER: indices
     this.count = 0;                           // number of indices to draw
     this.indexType = gl.UNSIGNED_SHORT;
@@ -170,6 +207,12 @@ function Model(name) {
 
         gl.bindBuffer(gl.ARRAY_BUFFER, this.iNormalBuffer);
         gl.bufferData(gl.ARRAY_BUFFER, normals, gl.STATIC_DRAW);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.iTexCoordBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, mesh.texCoords, gl.STATIC_DRAW);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.iTangentBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, mesh.tangents, gl.STATIC_DRAW);
 
         // 16-bit indices are enough for <= 65536 vertices (sliders give at most
         // 101*101). Bigger meshes need 32-bit indices: OES_element_index_uint.
@@ -199,11 +242,21 @@ function Model(name) {
         gl.vertexAttribPointer(shProgram.iAttribNormal, 3, gl.FLOAT, false, 0, 0);
         gl.enableVertexAttribArray(shProgram.iAttribNormal);
 
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.iTexCoordBuffer);
+        gl.vertexAttribPointer(shProgram.iAttribTexCoord, 2, gl.FLOAT, false, 0, 0);
+        gl.enableVertexAttribArray(shProgram.iAttribTexCoord);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.iTangentBuffer);
+        gl.vertexAttribPointer(shProgram.iAttribTangent, 3, gl.FLOAT, false, 0, 0);
+        gl.enableVertexAttribArray(shProgram.iAttribTangent);
+
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.iIndexBuffer);
         gl.drawElements(gl.TRIANGLES, this.count, this.indexType, 0);
 
-        // The marker program has no normals: switch this array off again.
+        // The marker program uses only `vertex`: switch the others off again.
         gl.disableVertexAttribArray(shProgram.iAttribNormal);
+        gl.disableVertexAttribArray(shProgram.iAttribTexCoord);
+        gl.disableVertexAttribArray(shProgram.iAttribTangent);
     };
 }
 
