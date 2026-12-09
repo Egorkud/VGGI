@@ -45,13 +45,14 @@
 <script src="./Utils/m4.js"></script>
 <script src="./shader.gpu"></script>
 <script src="./model.js"></script>
+<script src="./TextureHandler.js"></script>
 <script src="./main.js"></script>
 <script src="./controls.js"></script>
 
 </head>
 <body onload="init()">
 
-<h2>Snail surface: Phong shading</h2>
+<h2>Snail surface: Phong shading + textures</h2>
 
 <p id="message">Drag your mouse on the surface to rotate it.<br>
 (On a touch screen, you can use your finger.)</p>
@@ -88,6 +89,7 @@
    x = a&middot;u&middot;sin u&middot;cos v,&nbsp; y = b&middot;u&middot;cos u&middot;cos v,&nbsp; z = &minus;c&middot;u&middot;sin v<br>
    0 &le; u &le; 2&pi;,&nbsp; &minus;&pi; &le; v &le; &pi;;&nbsp; a = <b id="cap-a">1</b>, b = <b id="cap-b">1</b>, c = <b id="cap-c">1</b><br>
    Triangles from (nU+1)&times;(nV+1) vertex grid, area-weighted vertex normals, Phong shading,<br>
+   diffuse / specular / normal maps, texU = u/2&pi;, texV = (v+&pi;)/2&pi;, tangent = dP/du,<br>
    point light moving on a circle (R&middot;cos t, R&middot;sin t, h)
 </div>
 

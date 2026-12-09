@@ -7,6 +7,7 @@ let shProgram;                  // Phong shader program (surface)
 let markerProgram;              // Flat-color program (light marker)
 let spaceball;                  // A SimpleRotator object that lets the user rotate the view by mouse.
 let extUintIndex = null;        // OES_element_index_uint (32-bit indices), if available
+let textures = null;            // { diffuse, specular, normal }; null until all are loaded
 
 // Point light moving on a circle (world coordinates):
 //   lightPos = (R*cos(t), R*sin(t), h),  t = angle changing with time
@@ -51,6 +52,8 @@ function normalMatrixFrom(modelView) {
 
 /* Draws the shaded surface and the light marker. */
 function draw() {
+    if (!textures) return;      // draw only after all three textures are loaded
+
     gl.clearColor(0.3,0.3,0.3,1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
@@ -77,6 +80,12 @@ function draw() {
     const lightWorld = lightPositionWorld();
     const lightEye = m4.transformPoint(matAccum1, lightWorld);
     gl.uniform3fv(shProgram.iLightPosEye, lightEye);
+
+    // Textures: units 0,1,2 -> samplers diffuseMap, specularMap, normalMap
+    bindTextures(textures);
+    gl.uniform1i(shProgram.iDiffuseMap, 0);
+    gl.uniform1i(shProgram.iSpecularMap, 1);
+    gl.uniform1i(shProgram.iNormalMap, 2);
 
     surface.Draw();
 
@@ -110,10 +119,15 @@ function initGL() {
     shProgram = new ShaderProgram('Phong', prog);
     shProgram.iAttribVertex     = gl.getAttribLocation(prog, "vertex");
     shProgram.iAttribNormal     = gl.getAttribLocation(prog, "normal");
+    shProgram.iAttribTexCoord   = gl.getAttribLocation(prog, "texCoord");
+    shProgram.iAttribTangent    = gl.getAttribLocation(prog, "tangent");
     shProgram.iModelViewMatrix  = gl.getUniformLocation(prog, "ModelViewMatrix");
     shProgram.iProjectionMatrix = gl.getUniformLocation(prog, "ProjectionMatrix");
     shProgram.iNormalMatrix     = gl.getUniformLocation(prog, "NormalMatrix");
     shProgram.iLightPosEye      = gl.getUniformLocation(prog, "lightPosEye");
+    shProgram.iDiffuseMap       = gl.getUniformLocation(prog, "diffuseMap");
+    shProgram.iSpecularMap      = gl.getUniformLocation(prog, "specularMap");
+    shProgram.iNormalMap        = gl.getUniformLocation(prog, "normalMap");
 
     // Flat-color program for the light marker
     let mprog = createProgram( gl, markerVertexShaderSource, markerFragmentShaderSource );
@@ -194,5 +208,13 @@ function init() {
     spaceball = new TrackballRotator(canvas, draw, 0);
     initControls();
 
-    requestAnimationFrame(tick);   // start the light animation
+    // Start rendering only when ALL three textures are ready.
+    loadAllTextures()
+        .then((loaded) => {
+            textures = loaded;
+            requestAnimationFrame(tick);   // start the light animation
+        })
+        .catch((e) => {
+            document.getElementById("canvas-holder").innerHTML = "<p>" + e.message + "</p>";
+        });
 }
