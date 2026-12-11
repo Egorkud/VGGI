@@ -17,6 +17,8 @@ attribute vec3 tangent;         // normalized dP/du
 uniform mat4 ModelViewMatrix;
 uniform mat4 ProjectionMatrix;
 uniform mat3 NormalMatrix;      // mat3 of transpose(inverse(ModelView))
+uniform mat3 uTexMatrix;        // texture transform: scaling around point p
+                                // (see TextureTransform.js), column-major
 
 varying vec3 vNormal;           // normal in eye space (interpolated, not unit!)
 varying vec3 vTangent;          // tangent in eye space (interpolated, not unit!)
@@ -30,7 +32,11 @@ void main() {
     // Our ModelView is rotation + translation only, so NormalMatrix equals
     // its rotation part and transforms the tangent correctly too.
     vTangent = NormalMatrix * tangent;
-    vTexCoord = texCoord;
+    // uv' = p + (uv - p) / k, as a homogeneous 3x3 matrix. The transform is
+    // affine, so computing it per vertex and interpolating gives exactly the
+    // same result as per fragment. The fragment shader uses vTexCoord for
+    // ALL three maps (diffuse, specular, normal), so they stay aligned.
+    vTexCoord = (uTexMatrix * vec3(texCoord, 1.0)).xy;
     gl_Position = ProjectionMatrix * posEye;
 }`;
 
@@ -50,7 +56,7 @@ const fragmentShaderSource = `
 varying vec3 vNormal;
 varying vec3 vTangent;
 varying vec3 vPosEye;
-varying vec2 vTexCoord;
+varying vec2 vTexCoord;         // already transformed by uTexMatrix
 
 uniform vec3 lightPosEye;       // point light position in eye space
 

@@ -87,6 +87,11 @@ function draw() {
     gl.uniform1i(shProgram.iSpecularMap, 1);
     gl.uniform1i(shProgram.iNormalMap, 2);
 
+    // Texture transform: scaling around the user point p (TextureTransform.js).
+    // transpose MUST be false in WebGL1; the matrix is already column-major.
+    gl.uniformMatrix3fv(shProgram.iTexMatrix, false,
+        texScaleAroundPointMatrix(texTransform.pu, texTransform.pv, texTransform.k));
+
     surface.Draw();
 
     // ---- Light marker (flat color) ----
@@ -128,6 +133,7 @@ function initGL() {
     shProgram.iDiffuseMap       = gl.getUniformLocation(prog, "diffuseMap");
     shProgram.iSpecularMap      = gl.getUniformLocation(prog, "specularMap");
     shProgram.iNormalMap        = gl.getUniformLocation(prog, "normalMap");
+    shProgram.iTexMatrix        = gl.getUniformLocation(prog, "uTexMatrix");
 
     // Flat-color program for the light marker
     let mprog = createProgram( gl, markerVertexShaderSource, markerFragmentShaderSource );
