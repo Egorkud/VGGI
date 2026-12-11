@@ -5,6 +5,7 @@
 //    indices are regenerated and re-uploaded (surface.BufferData);
 //  - light sliders change `light`; the animation loop picks them up.
 // Presets match Fig. 1-3 of the handbook.
+// Texture scaling: slider for k and labels for pu, pv, k.
 function initControls() {
     const surfaceKeys = ['a', 'b', 'c', 'nU', 'nV'];
     const lightKeys = ['R', 'h', 'speed'];
@@ -71,6 +72,22 @@ function initControls() {
         });
     }
     document.getElementById('reset').addEventListener('click', () => setParams(SNAIL_DEFAULTS));
+
+    // Texture scaling: slider for k + readout of pu, pv, k. The keyboard
+    // (keyboard.js) changes the same state, so the labels and the slider are
+    // refreshed from a texTransform listener, not from the slider itself.
+    const texScale = document.getElementById('texScale');
+    function refreshTexLabels(t) {
+        document.getElementById('val-pu').textContent = t.pu.toFixed(2);
+        document.getElementById('val-pv').textContent = t.pv.toFixed(2);
+        document.getElementById('val-k').textContent = t.k.toFixed(2);
+        texScale.value = t.k;
+    }
+    texTransformListeners.push(refreshTexLabels);
+    texScale.addEventListener('input', () => setTexTransform({ k: parseFloat(texScale.value) }));
+    document.getElementById('texReset').addEventListener('click',
+        () => setTexTransform(TEX_TRANSFORM_DEFAULTS));
+    refreshTexLabels(texTransform);
 
     refreshLabels();
 }

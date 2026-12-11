@@ -83,6 +83,10 @@
    <label>Height h <span id="val-h"></span><input type="range" id="h" min="-2" max="2" step="0.05"></label>
    <label>Speed, rad/s <span id="val-speed"></span><input type="range" id="speed" min="0" max="3" step="0.05"></label>
    <label class="check"><input type="checkbox" id="animate"> Animate light</label>
+   <h3>Texture scaling</h3>
+   <label>Scale k <span id="val-k"></span><input type="range" id="texScale" min="0.2" max="5" step="0.01"></label>
+   <div class="info">Point p: pu = <b id="val-pu"></b>, pv = <b id="val-pv"></b></div>
+   <div class="presets"><button type="button" id="texReset">Reset texture</button></div>
 </div>
 </div>
 
@@ -91,7 +95,8 @@
    0 &le; u &le; 2&pi;,&nbsp; &minus;&pi; &le; v &le; &pi;;&nbsp; a = <b id="cap-a">1</b>, b = <b id="cap-b">1</b>, c = <b id="cap-c">1</b><br>
    Triangles from (nU+1)&times;(nV+1) vertex grid, area-weighted vertex normals, Phong shading,<br>
    diffuse / specular / normal maps, texU = u/2&pi;, texV = (v+&pi;)/2&pi;, tangent = dP/du,<br>
-   point light moving on a circle (R&middot;cos t, R&middot;sin t, h)
+   point light moving on a circle (R&middot;cos t, R&middot;sin t, h)<br>
+   texture scaling around point p: uv&prime; = p + (uv &minus; p) / k
 </div>
 
 
