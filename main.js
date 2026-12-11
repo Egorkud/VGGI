@@ -219,6 +219,7 @@ function init() {
 
     spaceball = new TrackballRotator(canvas, draw, 0);
     initControls();
+    initKeyboard();
 
     // Start rendering only when ALL three textures are ready.
     loadAllTextures()

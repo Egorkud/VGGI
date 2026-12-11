@@ -49,6 +49,7 @@
 <script src="./TextureTransform.js"></script>
 <script src="./main.js"></script>
 <script src="./controls.js"></script>
+<script src="./keyboard.js"></script>
 
 </head>
 <body onload="init()">
@@ -86,6 +87,7 @@
    <h3>Texture scaling</h3>
    <label>Scale k <span id="val-k"></span><input type="range" id="texScale" min="0.2" max="5" step="0.01"></label>
    <div class="info">Point p: pu = <b id="val-pu"></b>, pv = <b id="val-pv"></b></div>
+   <div class="info">A/D &mdash; pu, W/S &mdash; pv, Q/E or &minus;/+ &mdash; scale k</div>
    <div class="presets"><button type="button" id="texReset">Reset texture</button></div>
 </div>
 </div>
