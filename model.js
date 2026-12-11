@@ -300,3 +300,53 @@ function LightMarker() {
         gl.drawArrays(gl.POINTS, 0, 1);
     };
 }
+
+
+// =========================================================================
+// 5. Texture point marker: the user point p = (pu, pv) shown on the surface
+// =========================================================================
+
+/**
+ * A single big round point (gl.POINTS, drawn with the flat marker program)
+ * at the surface position of the texture point p (texPointOnSurface()).
+ * It shows around which point the texture is scaled.
+ *
+ * The snail has several overlapping whorls, so the point is often hidden
+ * behind another part of the surface. Two passes make this visible:
+ *   1) depth test OFF: a small dim dot  -> always seen, "behind" marker;
+ *   2) depth test ON:  dark ring + bright cyan core -> covers the dim dot
+ *      only where the point is really visible.
+ * In pass 2 gl.depthRange(0, 0.995) pulls the point slightly towards the
+ * camera, so it does not z-fight with the triangles it lies on.
+ */
+function TexPointMarker() {
+    this.iPointBuffer = gl.createBuffer();
+
+    this.Draw = function (pointWorld) {
+        const a = markerProgram.iAttribVertex;
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.iPointBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pointWorld), gl.DYNAMIC_DRAW);
+        gl.vertexAttribPointer(a, 3, gl.FLOAT, false, 0, 0);
+        gl.enableVertexAttribArray(a);
+
+        // Pass 1: hidden part (no depth test)
+        gl.disable(gl.DEPTH_TEST);
+        gl.uniform4fv(markerProgram.iColor, [0.45, 0.6, 0.65, 1.0]);   // dim dot
+        gl.uniform1f(markerProgram.iPointSize, 9.0);
+        gl.drawArrays(gl.POINTS, 0, 1);
+        gl.enable(gl.DEPTH_TEST);
+
+        // Pass 2: visible part (depth test, small bias towards the camera)
+        gl.depthRange(0.0, 0.995);
+        gl.uniform4fv(markerProgram.iColor, [0.05, 0.2, 0.35, 1.0]);   // ring
+        gl.uniform1f(markerProgram.iPointSize, 16.0);
+        gl.drawArrays(gl.POINTS, 0, 1);
+        gl.depthFunc(gl.LEQUAL);            // core on top of its own ring
+        gl.uniform4fv(markerProgram.iColor, [0.2, 0.95, 1.0, 1.0]);    // core
+        gl.uniform1f(markerProgram.iPointSize, 10.0);
+        gl.drawArrays(gl.POINTS, 0, 1);
+        gl.depthFunc(gl.LESS);
+        gl.depthRange(0.0, 1.0);
+    };
+}

@@ -3,6 +3,7 @@
 let gl;                         // The webgl context.
 let surface;                    // A surface model
 let lightMarker;                // Light point + orbit
+let texPointMarker;             // User point p of the texture transform
 let shProgram;                  // Phong shader program (surface)
 let markerProgram;              // Flat-color program (light marker)
 let spaceball;                  // A SimpleRotator object that lets the user rotate the view by mouse.
@@ -99,6 +100,9 @@ function draw() {
     gl.uniformMatrix4fv(markerProgram.iModelViewProjectionMatrix, false,
                         m4.multiply(projection, matAccum1));
     lightMarker.Draw(lightWorld);
+
+    // ---- User point p on the surface (same flat-color program) ----
+    texPointMarker.Draw(texPointOnSurface());
 }
 
 
@@ -148,6 +152,8 @@ function initGL() {
 
     lightMarker = new LightMarker();
     lightMarker.SetOrbit(light.R, light.h);
+
+    texPointMarker = new TexPointMarker();
 
     gl.enable(gl.DEPTH_TEST);
 }
